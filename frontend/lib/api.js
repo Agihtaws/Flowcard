@@ -82,6 +82,8 @@ export const revokeCard = (cardId, issuerPrivateKey) =>
 // ── Transactions ───────────────────────────────────────
 // Wallet-mode safety check: backend pays the x402 fee, returns the verdict
 // BEFORE the user signs anything. { verdict, reason, payment: { txHash } }
+export const getCardHealth = (cardId) => request('GET', `/api/cards/${cardId}/health`)
+
 export const precheckAddress = (toAddress) =>
   request('POST', '/api/transactions/precheck', { toAddress }, { timeoutMs: 60_000 })
 

@@ -1,7 +1,3 @@
-// app/issuer/page.js
-// The issuer's command center: every card they've issued (live mini cards),
-// the money totals, and the agent network working in realtime underneath.
-
 'use client'
 
 import Link from 'next/link'
@@ -10,6 +6,7 @@ import { Plus, CreditCard, Coins, Wallet } from 'lucide-react'
 import Nav from '@/components/Nav'
 import VirtualCard from '@/components/VirtualCard'
 import AgentFeed from '@/components/AgentFeed'
+import CardHealthBanner from '@/components/CardHealthBanner'
 import { useRole } from '@/hooks/useRole'
 import { usdc } from '@/lib/format'
 
@@ -72,6 +69,13 @@ export default function IssuerDashboard() {
 
         {!loading && issuedCards.length > 0 && (
           <>
+            {/* health alerts — only the cards that actually need attention render anything */}
+            <div className="mt-6 space-y-2">
+              {issuedCards
+                .filter((c) => c.status === 'ACTIVE')
+                .map((c) => <CardHealthBanner key={c.id} cardId={c.id} />)}
+            </div>
+
             {/* totals */}
             <div className="mt-7 grid gap-3 sm:grid-cols-3">
               <Total icon={CreditCard} label="Cards issued" value={issuedCards.length} />

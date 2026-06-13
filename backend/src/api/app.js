@@ -12,6 +12,7 @@ import transactionsRouter  from './routes/transactions.js'
 import notificationsRouter from './routes/notifications.js'
 import reportsRouter       from './routes/reports.js'
 import walletModeRouter    from './routes/walletMode.js'
+import cardHealthRouter    from './routes/cardHealth.js'
 
 const app = express()
 
@@ -44,6 +45,7 @@ app.use(globalLimiter)
 app.use('/health',              healthRouter)
 app.use('/api/accounts',        accountsRouter)
 app.use('/api/delegation',      delegationRouter)
+app.use('/api/cards',           cardHealthRouter)   // /:id/health (before generic card reads)
 app.use('/api/cards',           cardsRouter)
 app.use('/api/transactions',    transactionsRouter)
 app.use('/api/notifications',   notificationsRouter)
