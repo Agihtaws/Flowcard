@@ -1,0 +1,120 @@
+/* app/globals.css
+   FlowCard design system — Tailwind v4, CSS-first config.
+   No tailwind.config.js: every token below becomes a utility
+   (e.g. --color-ink → bg-ink / text-ink, --font-display → font-display). */
+
+@import "tailwindcss";
+
+@theme {
+  /* ── Surfaces: night-ledger navy, so the card glows ── */
+  --color-ink:      #0B0E1A;   /* app background */
+  --color-surface:  #131829;   /* panels, nav */
+  --color-raised:   #1A2140;   /* hover / raised panels */
+  --color-line:     #262E52;   /* hairline borders */
+
+  /* ── Text ── */
+  --color-text:     #F2F4FF;
+  --color-muted:    #8B92B5;
+
+  /* ── Brand: the card gradient (from the brief) + action violet ── */
+  --color-accent:      #8B5CF6;
+  --color-accent-deep: #4C1D95;
+  --color-card-from:   #1E3A8A;  /* deep blue   */
+  --color-card-via:    #4C1D95;  /* indigo      */
+  --color-card-to:     #7C3AED;  /* violet      */
+
+  /* ── Live cyan: ONLY for realtime things (pulses, agent feed, fresh balance) ── */
+  --color-glow:     #22D3EE;
+
+  /* ── Status ── */
+  --color-safe:     #34D399;
+  --color-warn:     #FBBF24;
+  --color-risk:     #F87171;
+
+  /* ── Type (variables provided by next/font in layout.js) ── */
+  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-body:    var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono:    var(--font-jetbrains), ui-monospace, "SF Mono", monospace;
+
+  /* ── Shape ── */
+  --radius-card:  1.25rem;
+  --radius-panel: 0.875rem;
+
+  /* ── Shadows ── */
+  --shadow-card: 0 24px 48px -16px rgb(76 29 149 / 0.45),
+                 0 4px 12px rgb(0 0 0 / 0.4);
+}
+
+/* ── Base ── */
+body {
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+/* Numbers, balances, addresses, card digits */
+.digits { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ── Signature: the card sheen — a slow band of light crossing the card ── */
+@keyframes card-sheen {
+  0%   { transform: translateX(-150%) skewX(-18deg); }
+  60%  { transform: translateX(250%)  skewX(-18deg); }
+  100% { transform: translateX(250%)  skewX(-18deg); }
+}
+.card-sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(100deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.10) 45%,
+    rgb(34 211 238 / 0.12) 55%,
+    transparent 100%);
+  animation: card-sheen 7s ease-in-out infinite;
+  pointer-events: none;
+}
+
+/* ── Live pulse: cyan dot for realtime activity ── */
+@keyframes live-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(34 211 238 / 0.55); }
+  60%      { box-shadow: 0 0 0 7px rgb(34 211 238 / 0); }
+}
+.live-dot {
+  width: 0.5rem; height: 0.5rem; border-radius: 9999px;
+  background: var(--color-glow);
+  animation: live-pulse 1.8s ease-out infinite;
+}
+
+/* ── Balance flash when realtime updates land ── */
+@keyframes balance-flash {
+  0%   { color: var(--color-glow); }
+  100% { color: var(--color-text); }
+}
+.balance-updated { animation: balance-flash 1.6s ease-out 1; }
+
+/* ── Quality floor ── */
+:focus-visible {
+  outline: 2px solid var(--color-glow);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-sheen::after, .live-dot, .balance-updated { animation: none; }
+}
+
+/* Thin scrollbars for the agent feed */
+.feed-scroll::-webkit-scrollbar { width: 6px; }
+.feed-scroll::-webkit-scrollbar-thumb { background: var(--color-line); border-radius: 3px; }
+
+
+/* ── Mobile polish ── */
+@media (max-width: 640px) {
+  main {
+    padding-bottom: 5.5rem; /* clear the bottom tab bar */
+  }
+}
