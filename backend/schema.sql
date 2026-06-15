@@ -1,124 +1,119 @@
--- ═══════════════════════════════════════════════════════════
--- FlowCard — Supabase Schema
--- Run this in your Supabase SQL Editor before starting Phase 2
--- ═══════════════════════════════════════════════════════════
+drop table if exists reports        cascade;
+drop table if exists notifications  cascade;
+drop table if exists agent_activity cascade;
+drop table if exists transactions   cascade;
+drop table if exists cards          cascade;
 
--- ── Cards ──
-create table if not exists cards (
-  id               bigint primary key,          -- matches contract cardId
-  issuer           text   not null,             -- issuer EOA address
-  holder           text   not null unique,      -- holder EOA address (one card per holder)
-  name             text   not null,
-  monthly_amount   numeric(20, 6) not null,     -- USDC amount (human readable, 6 dec)
-  current_balance  numeric(20, 6) not null default 0,
-  total_spent_ever numeric(20, 6) not null default 0,
-  status           text   not null default 'ACTIVE'
-                   check (status in ('ACTIVE', 'PAUSED', 'REVOKED')),
-  next_top_up_at   timestamptz,
-  last_top_up_at   timestamptz,
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now(),
-  -- delegation info (set at card creation, used by cron)
-  delegation_hash  text,
-  issuer_email     text         -- optional — for email notifications
+create table cards (
+  id                    bigint primary key,
+  issuer                text not null,           -- issuer SMART ACCOUNT (lowercase)
+  holder                text not null,           -- holder SMART ACCOUNT (lowercase)
+  issuer_eoa            text,                    -- issuer EOA (lowercase) — frontend lookup
+  holder_eoa            text,                    -- holder EOA (lowercase) — frontend lookup
+  name                  text not null,
+  monthly_amount        numeric not null default 0,
+  current_balance       numeric not null default 0,
+  total_spent_ever      numeric not null default 0,
+  status                text not null default 'ACTIVE',   -- ACTIVE | PAUSED | REVOKED
+  next_top_up_at        timestamptz,
+  last_top_up_at        timestamptz,
+  delegation_hash       text,
+  delegation_serialized text,                    -- cron reads this every top-up cycle
+  issuer_email          text,
+  created_at            timestamptz default now(),
+  updated_at            timestamptz default now()
 );
 
-create index if not exists cards_issuer_idx on cards(issuer);
-create index if not exists cards_holder_idx on cards(holder);
-create index if not exists cards_status_idx on cards(status);
-create index if not exists cards_next_topup_idx on cards(next_top_up_at);
+create index idx_cards_status_due  on cards (status, next_top_up_at);  -- cron query
+create index idx_cards_issuer      on cards (issuer);
+create index idx_cards_issuer_eoa  on cards (issuer_eoa);
+create index idx_cards_holder      on cards (holder);
+create index idx_cards_holder_eoa  on cards (holder_eoa);
 
--- ── Transactions ──
-create table if not exists transactions (
-  id          bigint primary key,               -- matches contract txId
-  card_id     bigint not null references cards(id) on delete cascade,
-  from_addr   text   not null,
-  to_addr     text   not null,
-  amount      numeric(20, 6) not null,
-  note        text   not null default '',
-  tx_type     text   not null check (tx_type in ('SPEND', 'TOPUP')),
-  tx_hash     text,                             -- onchain transaction hash
-  etherscan   text,                             -- direct link
-  timestamp   timestamptz not null default now()
+
+create table transactions (
+  id         bigint primary key,
+  card_id    bigint not null references cards(id) on delete cascade,
+  from_addr  text,
+  to_addr    text,
+  amount     numeric not null default 0,
+  note       text default '',
+  tx_type    text not null default 'SPEND',      -- SPEND | TOPUP
+  tx_hash    text,
+  etherscan  text,
+  timestamp  timestamptz default now(),
+  created_at timestamptz default now()
 );
 
-create index if not exists transactions_card_id_idx  on transactions(card_id);
-create index if not exists transactions_from_idx     on transactions(from_addr);
-create index if not exists transactions_to_idx       on transactions(to_addr);
-create index if not exists transactions_type_idx     on transactions(tx_type);
-create index if not exists transactions_timestamp_idx on transactions(timestamp desc);
+create index idx_tx_card_time on transactions (card_id, timestamp desc);
+create index idx_tx_type      on transactions (card_id, tx_type);
 
--- ── Notifications ──
-create table if not exists notifications (
-  id                bigserial primary key,
-  recipient_address text    not null,           -- who sees this notification
-  type              text    not null,
-  -- TOPUP_RECEIVED | BALANCE_LOW_80 | BALANCE_LOW_90 | CARD_REVOKED
-  -- REPORT_READY | CARD_CREATED | CARD_PAUSED | CARD_RESUMED
-  message           text    not null,
-  card_id           bigint  references cards(id) on delete cascade,
+
+create table notifications (
+  id                bigint generated always as identity primary key,
+  recipient_address text not null,               -- lowercase wallet address
+  type              text not null,               -- TOPUP_RECEIVED, BALANCE_LOW_80, REPORT_READY, ...
+  message           text not null,
+  card_id           bigint references cards(id) on delete set null,
   tx_id             bigint,
   read              boolean not null default false,
-  created_at        timestamptz not null default now()
+  created_at        timestamptz default now()
 );
 
-create index if not exists notifications_recipient_idx on notifications(recipient_address);
-create index if not exists notifications_read_idx      on notifications(recipient_address, read);
-create index if not exists notifications_created_idx   on notifications(created_at desc);
+create index idx_notif_recipient on notifications (recipient_address, read, created_at desc);
+create index idx_notif_card_type on notifications (card_id, type, created_at desc);  -- dedup query
 
--- ── Agent Activity Feed ──
-create table if not exists agent_activity (
-  id          bigserial primary key,
-  card_id     bigint  references cards(id) on delete cascade,
-  agent_name  text    not null,                 -- 'Orchestrator' | 'Specialist'
-  action      text    not null,
-  status      text    not null check (status in ('RUNNING', 'SUCCESS', 'FAILED', 'SKIPPED')),
-  detail      text,                             -- human-readable detail
-  tx_hash     text,
-  created_at  timestamptz not null default now()
+
+create table agent_activity (
+  id         bigint generated always as identity primary key,
+  card_id    bigint references cards(id) on delete set null,
+  agent_name text not null,                      -- Orchestrator | Specialist | EventListener
+  action     text not null,                      -- TOP_UP_CHECK, PRICE_FEED_CALL, ...
+  status     text not null,                      -- RUNNING | SUCCESS | FAILED | SKIPPED
+  detail     text,
+  tx_hash    text,
+  created_at timestamptz default now()
 );
 
-create index if not exists agent_activity_card_idx    on agent_activity(card_id);
-create index if not exists agent_activity_created_idx on agent_activity(created_at desc);
+create index idx_activity_card   on agent_activity (card_id, created_at desc);
+create index idx_activity_action on agent_activity (agent_name, action, created_at desc); -- last-block lookup
 
--- ── Monthly Reports ──
-create table if not exists monthly_reports (
-  id              bigserial primary key,
-  card_id         bigint  not null references cards(id) on delete cascade,
-  interval_start  timestamptz not null,
-  interval_end    timestamptz not null,
-  total_spent     numeric(20, 6) not null default 0,
-  total_budget    numeric(20, 6) not null,
-  tx_count        integer not null default 0,
-  report_text     text    not null,             -- Mistral generated summary
-  created_at      timestamptz not null default now()
+
+create table reports (
+  id           bigint generated always as identity primary key,
+  card_id      bigint references cards(id) on delete set null,
+  period_start timestamptz,
+  period_end   timestamptz,
+  summary      text,
+  categories   jsonb default '{}'::jsonb,
+  stats        jsonb default '{}'::jsonb,
+  created_at   timestamptz default now()
 );
 
-create index if not exists reports_card_idx    on monthly_reports(card_id);
-create index if not exists reports_created_idx on monthly_reports(created_at desc);
+create index idx_reports_card on reports (card_id, created_at desc);
 
--- ── updated_at trigger for cards ──
-create or replace function update_updated_at()
-returns trigger as $$
-begin
-  new.updated_at = now();
-  return new;
-end;
-$$ language plpgsql;
 
-drop trigger if exists cards_updated_at on cards;
-create trigger cards_updated_at
-  before update on cards
-  for each row execute function update_updated_at();
+alter publication supabase_realtime add table cards;
+alter publication supabase_realtime add table transactions;
+alter publication supabase_realtime add table notifications;
+alter publication supabase_realtime add table agent_activity;
+alter publication supabase_realtime add table reports;
 
--- ── Enable Realtime on key tables ──
--- Run these in Supabase Dashboard → Database → Replication
--- or uncomment if your Supabase project supports it via SQL:
--- alter publication supabase_realtime add table notifications;
--- alter publication supabase_realtime add table cards;
--- alter publication supabase_realtime add table agent_activity;
 
--- ── Done ──
--- After running this, test with:
--- select count(*) from cards;        -- should return 0
--- select count(*) from transactions; -- should return 0
+alter table cards          enable row level security;
+alter table transactions   enable row level security;
+alter table notifications  enable row level security;
+alter table agent_activity enable row level security;
+alter table reports        enable row level security;
+
+create policy "anon read cards"          on cards          for select using (true);
+create policy "anon read transactions"   on transactions   for select using (true);
+create policy "anon read notifications"  on notifications  for select using (true);
+create policy "anon read agent_activity" on agent_activity for select using (true);
+create policy "anon read reports"        on reports        for select using (true);
+
+-- Allow the frontend (anon key) to mark notifications as read:
+create policy "anon mark notifications read"
+  on notifications for update
+  using (true)
+  with check (true);
